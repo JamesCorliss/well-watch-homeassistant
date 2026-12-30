@@ -2,7 +2,7 @@
 
 Live well water depth in Home Assistant from an [Eno Scientific](https://www.enoscientific.com) Well Watch acoustic monitor, with false echoes filtered out, low level and drawdown warnings, and an alert when readings stop.
 
-**Status: beta.** So far this has run on one well: a WW310L display wired to a Well Watch 670-series unit, connected to a Windows PC over RS232. Reports from other setups are welcome.
+**Status: beta.** So far this has run on one well: a Well Watch 660 with a 310 display (WW310L), wired together and connected to a Windows PC over RS232. Reports from other setups are welcome.
 
 > **This is for monitoring only.** Don't use it as the only protection for a pump, and don't treat the reserve as a safe pumping limit. This project is not affiliated with Eno Scientific.
 
