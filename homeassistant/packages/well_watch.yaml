@@ -1,0 +1,363 @@
+# Well depth from an Eno Scientific Well Watch, sent by pc/well_bridge.ps1.
+# Save as packages/well_watch.yaml in the Home Assistant config folder, and add
+# well_watch_webhook_id to secrets.yaml. See the README.
+#
+# A reading is ignored if:
+#   - it is at or below the pump (the pump can't pull the water below itself)
+#   - the water dropped faster than the pump could draw it
+#   - the water rose faster than the well could refill
+# The depth shown is the middle value of the last 15 good readings.
+#
+# Everything about your own well is set in Home Assistant, not in this file.
+input_number:
+  # 0 means not set: there is no depth check, and the reserve is unavailable.
+  well_pump_depth:
+    name: "Well pump depth"
+    min: 0
+    max: 2000
+    step: 1
+    mode: box
+    unit_of_measurement: "ft"
+    icon: mdi:arrow-down-bold-box-outline
+  well_gallons_per_foot:
+    name: "Well gallons per foot"
+    min: 0
+    max: 50
+    step: 0.0001
+    mode: box
+    unit_of_measurement: "gal/ft"
+    icon: mdi:cup-water
+  well_pump_rate:
+    name: "Well pump rate"
+    min: 0
+    max: 200
+    step: 0.5
+    mode: box
+    unit_of_measurement: "gal/min"
+    icon: mdi:pump
+  well_max_recovery:
+    name: "Well maximum recovery"
+    min: 0
+    max: 200
+    step: 0.5
+    mode: box
+    unit_of_measurement: "gal/min"
+    icon: mdi:waves-arrow-up
+  # 0 turns either warning off.
+  well_low_level_limit:
+    name: "Well low level warning"
+    min: 0
+    max: 2000
+    step: 5
+    mode: box
+    unit_of_measurement: "ft"
+    icon: mdi:arrow-collapse-down
+  well_drawdown_limit:
+    name: "Well drawdown warning, in one hour"
+    min: 0
+    max: 1000
+    step: 5
+    mode: box
+    unit_of_measurement: "ft"
+    icon: mdi:trending-down
+
+automation:
+  # Fills in the defaults the first time. After that your own values are kept.
+  - id: well_filter_defaults
+    alias: "Well filter defaults"
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - if: "{{ states('input_number.well_pump_rate') | float(0) == 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.well_pump_rate
+            data:
+              value: 10
+      - if: "{{ states('input_number.well_max_recovery') | float(0) == 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.well_max_recovery
+            data:
+              value: 5
+      # 6 inch well with nothing in it. A 1 inch drop pipe makes it about 1.40.
+      - if: "{{ states('input_number.well_gallons_per_foot') | float(0) == 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.well_gallons_per_foot
+            data:
+              value: 1.4688
+
+  - id: well_level_warnings
+    alias: "Well level warnings"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.well_level_low
+        to: "on"
+        for: "00:01:00"
+        id: low
+      - trigger: state
+        entity_id: binary_sensor.well_drawdown_high
+        to: "on"
+        for: "00:01:00"
+        id: drawdown
+      - trigger: state
+        entity_id: binary_sensor.well_level_low
+        from: "on"
+        to: "off"
+        id: low_over
+    variables:
+      d: "{{ states('sensor.well_depth_filtered') }}"
+      title: "{{ {'low': 'Well level is low', 'drawdown': 'Well is dropping fast', 'low_over': 'Well level is recovering'}[trigger.id] }}"
+      message: >-
+        {% if trigger.id == 'low' %}
+        The water is {{ d }} ft down, past your {{ states('input_number.well_low_level_limit') | float(0) | round(0) }} ft limit.
+        {% elif trigger.id == 'drawdown' %}
+        The water has dropped {{ states('sensor.well_drawdown_1_hour') }} ft within an hour and is now {{ d }} ft down. Check for something left running or a leak.
+        {% else %}
+        The water is back up to {{ d }} ft.
+        {% endif %}
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: "well_{{ 'drawdown' if trigger.id == 'drawdown' else 'low' }}"
+          title: "{{ title }}"
+          message: "{{ message }}"
+      - action: notify.notify
+        continue_on_error: true
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+  # Tells you when the depth stops being measured, and when it comes back.
+  - id: well_reading_frozen_alert
+    alias: "Well reading frozen alert"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.well_reading_frozen
+        from: "off"
+        to: "on"
+        id: frozen
+      - trigger: state
+        entity_id: binary_sensor.well_reading_frozen
+        from: "on"
+        to: "off"
+        id: back
+    variables:
+      title: "{{ 'Well reading frozen' if trigger.id == 'frozen' else 'Well reading is back' }}"
+      message: >-
+        {% set d = states('sensor.well_depth_raw') %}
+        {% set f = states('sensor.well_depth_filtered') %}
+        {% set t = now().timestamp() %}
+        {% set good = t - (state_attr('sensor.well_depth_filter', 'last_good') or 0) %}
+        {% set pc = t - (state_attr('sensor.well_depth_filter', 'last_message') or 0) %}
+        {% if trigger.id == 'back' %}
+        The well depth is changing again. It now reads {{ d }} ft.
+        {% elif pc > 180 %}
+        Nothing is arriving from the monitor PC. Check that the PC is on, the bridge is running and the Well Watch display has power. Last good depth: {{ f }} ft.
+        {% elif good <= 600 %}
+        The well depth has been stuck at {{ d }} ft for 20 minutes or more. Do not rely on it. Check the Well Watch display, the unit at the well and the wires between them.
+        {% elif is_number(d) %}
+        Readings are arriving but are not believable (now {{ d }} ft). This can be noise near the well, such as a generator. Last good depth: {{ f }} ft.
+        {% else %}
+        The monitor PC is fine, but the Well Watch display has stopped answering. Check its power and the serial cable. Last good depth: {{ f }} ft.
+        {% endif %}
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: well_reading_frozen
+          title: "{{ title }}"
+          message: "{{ message }}"
+      - action: notify.notify
+        continue_on_error: true
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+template:
+  - triggers:
+      - trigger: webhook
+        webhook_id: !secret well_watch_webhook_id
+        allowed_methods:
+          - POST
+        local_only: true
+    variables:
+      pump_depth: "{{ states('input_number.well_pump_depth') | float(0) or 99999 }}"
+      gal_per_ft: "{{ states('input_number.well_gallons_per_foot') | float(0) or 1.4688 }}"
+      found: "{{ trigger.json.raw | default('') | string | regex_findall('(-?[0-9]+[.]?[0-9]*) *Ft') }}"
+      depth: "{{ found[-1] | float(-1) if found | count > 0 else -1 }}"
+      stamp: "{{ now().timestamp() }}"
+      window: "{{ state_attr('sensor.well_depth_filter', 'window') or [] }}"
+      last: "{{ state_attr('sensor.well_depth_filter', 'last_value') | float(-1) }}"
+      good: "{{ state_attr('sensor.well_depth_filter', 'last_good') | float(0) }}"
+      age: "{{ stamp - good }}"
+      # Feet the level could really have moved since the last good reading,
+      # plus 2 ft of slack for ordinary wobble.
+      drop_ft: "{{ 2 + (states('input_number.well_pump_rate') | float(0) or 10) / gal_per_ft * age / 60 }}"
+      rise_ft: "{{ 2 + (states('input_number.well_max_recovery') | float(0) or 5) / gal_per_ft * age / 60 }}"
+      # After 30 minutes with nothing believable, start again from the new reading.
+      ok: "{{ 0 < depth < pump_depth and (last < 0 or age > 1800 or -rise_ft <= depth - last <= drop_ft) }}"
+      new_window: "{{ ((window if age <= 120 else []) + [depth])[-15:] if ok else window }}"
+    sensor:
+      - name: "Well Depth Raw"
+        default_entity_id: sensor.well_depth_raw
+        unique_id: well_depth_raw
+        unit_of_measurement: "ft"
+        icon: mdi:waveform
+        availability: "{{ depth >= 0 }}"
+        state: "{{ depth }}"
+      - name: "Well Depth Filter"
+        default_entity_id: sensor.well_depth_filter
+        unique_id: well_depth_filter
+        unit_of_measurement: "ft"
+        icon: mdi:filter
+        state: "{{ new_window | median | round(2) if new_window else none }}"
+        attributes:
+          window: "{{ new_window }}"
+          last_value: "{{ depth if ok else (last if last >= 0 else none) }}"
+          last_message: "{{ stamp }}"
+          last_good: "{{ stamp if ok else (good if good > 0 else none) }}"
+
+  # One depth a minute for the last hour, to measure how far the level has dropped.
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    sensor:
+      - name: "Well Depth Last Hour"
+        default_entity_id: sensor.well_depth_last_hour
+        unique_id: well_depth_last_hour
+        icon: mdi:history
+        state: "{{ now().strftime('%H:%M') }}"
+        attributes:
+          samples: >-
+            {% set d = states('sensor.well_depth_filtered') | float(-1) %}
+            {% set old = state_attr('sensor.well_depth_last_hour', 'samples') or [] %}
+            {{ (old + [d])[-60:] if d >= 0 else old }}
+
+  # Net flow, from how fast the level moved over the last 3 minutes.
+  # Above 0 the well is refilling, below 0 it is being drawn down.
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/15"
+    variables:
+      stamp: "{{ now().timestamp() }}"
+      depth: "{{ states('sensor.well_depth_filter') | float(-1) }}"
+      live: "{{ depth >= 0 and is_state('binary_sensor.well_depth_held', 'off') and is_state('binary_sensor.well_reading_frozen', 'off') }}"
+      old: "{{ state_attr('sensor.well_flow_samples', 'samples') or [] }}"
+      samples: "{{ ((old | selectattr(0, 'gt', stamp - 190) | list) + [[stamp, depth]])[-13:] if live else [] }}"
+    sensor:
+      - name: "Well Flow Samples"
+        default_entity_id: sensor.well_flow_samples
+        unique_id: well_flow_samples
+        icon: mdi:history
+        state: "{{ samples | count }}"
+        attributes:
+          samples: "{{ samples }}"
+      - name: "Well Live Net Flow"
+        default_entity_id: sensor.well_live_net_flow
+        unique_id: well_live_net_flow
+        unit_of_measurement: "gal/min"
+        state_class: measurement
+        icon: mdi:swap-vertical
+        availability: "{{ samples | count >= 5 }}"
+        state: >-
+          {% set feet = samples[0][1] - samples[-1][1] %}
+          {% set minutes = (samples[-1][0] - samples[0][0]) / 60 %}
+          {{ (feet / minutes * (states('input_number.well_gallons_per_foot') | float(0) or 1.4688)) | round(2) }}
+
+  - sensor:
+      - name: "Well Depth Filtered"
+        default_entity_id: sensor.well_depth_filtered
+        unique_id: well_depth_filtered
+        unit_of_measurement: "ft"
+        device_class: distance
+        state_class: measurement
+        icon: mdi:arrow-collapse-down
+        availability: "{{ is_number(states('sensor.well_depth_filter')) }}"
+        state: "{{ states('sensor.well_depth_filter') | float | round(1) }}"
+      # How far the water is below its highest level in the last hour.
+      - name: "Well Drawdown 1 Hour"
+        default_entity_id: sensor.well_drawdown_1_hour
+        unique_id: well_drawdown_1_hour
+        unit_of_measurement: "ft"
+        state_class: measurement
+        icon: mdi:trending-down
+        availability: "{{ is_number(states('sensor.well_depth_filtered')) }}"
+        state: >-
+          {% set d = states('sensor.well_depth_filtered') | float %}
+          {{ (d - ((state_attr('sensor.well_depth_last_hour', 'samples') or []) + [d]) | min) | round(1) }}
+      # These need the pump depth. The reserve is an estimate, not a safe pumping limit.
+      - name: "Well Live Water Above Pump"
+        default_entity_id: sensor.well_live_water_above_pump
+        unique_id: well_live_water_above_pump
+        unit_of_measurement: "ft"
+        state_class: measurement
+        icon: mdi:arrow-expand-vertical
+        availability: "{{ is_number(states('sensor.well_depth_filtered')) and states('input_number.well_pump_depth') | float(0) > 0 }}"
+        state: "{{ (states('input_number.well_pump_depth') | float - states('sensor.well_depth_filtered') | float) | round(1) }}"
+      - name: "Well Live Reserve"
+        default_entity_id: sensor.well_live_reserve
+        unique_id: well_live_reserve
+        unit_of_measurement: "gal"
+        state_class: measurement
+        icon: mdi:water
+        availability: "{{ is_number(states('sensor.well_depth_filtered')) and states('input_number.well_pump_depth') | float(0) > 0 }}"
+        state: "{{ ((states('input_number.well_pump_depth') | float - states('sensor.well_depth_filtered') | float) * (states('input_number.well_gallons_per_foot') | float(0) or 1.4688)) | round(0) }}"
+      - name: "Well Live Reserve Percentage"
+        default_entity_id: sensor.well_live_reserve_percentage
+        unique_id: well_live_reserve_percentage
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:water-percent
+        availability: "{{ is_number(states('sensor.well_depth_filtered')) and states('input_number.well_pump_depth') | float(0) > 0 }}"
+        state: "{{ ((states('input_number.well_pump_depth') | float - states('sensor.well_depth_filtered') | float) / (states('input_number.well_pump_depth') | float) * 100) | round(1) }}"
+    binary_sensor:
+      # Both warnings clear only after the level is 5 ft inside the limit again.
+      - name: "Well Level Low"
+        default_entity_id: binary_sensor.well_level_low
+        unique_id: well_level_low
+        device_class: problem
+        availability: "{{ is_number(states('sensor.well_depth_filtered')) }}"
+        state: >-
+          {% set limit = states('input_number.well_low_level_limit') | float(0) %}
+          {{ limit > 0 and states('sensor.well_depth_filtered') | float > limit - (5 if this.state == 'on' else 0) }}
+      - name: "Well Drawdown High"
+        default_entity_id: binary_sensor.well_drawdown_high
+        unique_id: well_drawdown_high
+        device_class: problem
+        availability: "{{ is_number(states('sensor.well_drawdown_1_hour')) }}"
+        state: >-
+          {% set limit = states('input_number.well_drawdown_limit') | float(0) %}
+          {{ limit > 0 and states('sensor.well_drawdown_1_hour') | float > limit - (5 if this.state == 'on' else 0) }}
+      # On when there has been no good reading for a minute: the depth shown is
+      # the last good one, not a live one.
+      - name: "Well Depth Held"
+        default_entity_id: binary_sensor.well_depth_held
+        unique_id: well_depth_held
+        device_class: problem
+        state: "{{ now().timestamp() - (state_attr('sensor.well_depth_filter', 'last_good') or 0) > 60 }}"
+      # On when there has been no good reading for 10 minutes, or the raw depth has
+      # not changed at all for 20. Live readings wobble by a few hundredths. If a
+      # full, still well sets this off, raise the 20.
+      - name: "Well Reading Frozen"
+        default_entity_id: binary_sensor.well_reading_frozen
+        unique_id: well_reading_frozen
+        device_class: problem
+        availability: "{{ states.sensor.well_depth_raw is not none and state_attr('sensor.well_depth_filter', 'last_good') is not none }}"
+        state: >-
+          {{ now().timestamp() - (state_attr('sensor.well_depth_filter', 'last_good') or 0) > 600
+             or now() - states.sensor.well_depth_raw.last_changed > timedelta(minutes=20) }}
+
+# Working values that change constantly. Keep them out of the history database.
+recorder:
+  exclude:
+    entities:
+      - sensor.well_depth_raw
+      - sensor.well_depth_filter
+      - sensor.well_depth_last_hour
+      - sensor.well_flow_samples

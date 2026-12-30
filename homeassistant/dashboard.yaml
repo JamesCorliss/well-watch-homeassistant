@@ -1,0 +1,216 @@
+# Paste into the raw configuration editor of a new, empty dashboard.
+# Uses only cards that come with Home Assistant.
+title: Well
+views:
+- title: Well
+  path: well
+  icon: mdi:water-well
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Well now
+      icon: mdi:water-well
+    - type: markdown
+      content: |-
+        ## ⚠ Well reading is frozen
+        The depth has stopped being measured. Do not rely on these numbers.
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: binary_sensor.well_reading_frozen
+        state_not: 'off'
+    - type: markdown
+      content: |-
+        ### Holding the last good depth
+        The latest readings are missing or not believable.
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: binary_sensor.well_depth_held
+        state: 'on'
+      - condition: state
+        entity: binary_sensor.well_reading_frozen
+        state: 'off'
+    - type: markdown
+      content: |-
+        ## ⚠ Well level is low
+        The water is past your low level limit.
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: binary_sensor.well_level_low
+        state: 'on'
+    - type: markdown
+      content: |-
+        ## ⚠ Well is dropping fast
+        Check for something left running or a leak.
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: binary_sensor.well_drawdown_high
+        state: 'on'
+    - type: gauge
+      entity: sensor.well_live_reserve_percentage
+      name: Theoretical reserve
+      min: 0
+      max: 100
+      grid_options:
+        columns: 6
+        rows: 4
+    - type: tile
+      entity: sensor.well_depth_filtered
+      name: Depth to water
+      icon: mdi:arrow-expand-down
+    - type: tile
+      entity: sensor.well_live_net_flow
+      name: Net flow
+      icon: mdi:swap-vertical
+    - type: tile
+      entity: sensor.well_live_reserve
+      name: Estimated reserve
+      icon: mdi:water
+    - type: tile
+      entity: sensor.well_live_water_above_pump
+      name: Water above pump
+      icon: mdi:arrow-expand-vertical
+    - type: tile
+      entity: sensor.well_drawdown_1_hour
+      name: Drop in last hour
+      icon: mdi:trending-down
+      grid_options:
+        columns: 6
+  - type: grid
+    cards:
+    - type: heading
+      heading: Depth to water (higher on the graph is deeper)
+      icon: mdi:waves
+    - type: history-graph
+      title: Last hour
+      hours_to_show: 1
+      entities:
+      - entity: sensor.well_depth_filtered
+        name: Depth
+      grid_options:
+        columns: full
+    - type: history-graph
+      title: Last 24 hours
+      hours_to_show: 24
+      entities:
+      - entity: sensor.well_depth_filtered
+        name: Depth
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Net flow (above 0 is refilling)
+      icon: mdi:swap-vertical
+    - type: history-graph
+      title: Last hour
+      hours_to_show: 1
+      entities:
+      - entity: sensor.well_live_net_flow
+        name: Net flow
+      grid_options:
+        columns: full
+    - type: history-graph
+      title: Last 24 hours
+      hours_to_show: 24
+      entities:
+      - entity: sensor.well_live_net_flow
+        name: Net flow
+      grid_options:
+        columns: full
+- title: History
+  path: history
+  icon: mdi:chart-line
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Depth history
+      icon: mdi:waves
+    - type: statistics-graph
+      title: 7 days
+      days_to_show: 7
+      period: hour
+      stat_types:
+      - mean
+      - min
+      - max
+      entities:
+      - entity: sensor.well_depth_filtered
+        name: Depth
+      grid_options:
+        columns: full
+    - type: statistics-graph
+      title: 30 days
+      days_to_show: 30
+      period: day
+      stat_types:
+      - mean
+      - min
+      - max
+      entities:
+      - entity: sensor.well_depth_filtered
+        name: Depth
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Drop within an hour
+      icon: mdi:trending-down
+    - type: statistics-graph
+      title: 7 days
+      days_to_show: 7
+      period: hour
+      stat_types:
+      - mean
+      - min
+      - max
+      entities:
+      - entity: sensor.well_drawdown_1_hour
+        name: Drop
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Details and settings
+      icon: mdi:information-outline
+    - type: entities
+      title: Readings
+      entities:
+      - entity: sensor.well_depth_raw
+        name: Raw depth
+      - entity: sensor.well_depth_filtered
+        name: Filtered depth
+      - entity: binary_sensor.well_depth_held
+        name: Holding last good depth
+      - entity: binary_sensor.well_reading_frozen
+        name: Reading frozen
+    - type: entities
+      title: Your well
+      entities:
+      - entity: input_number.well_pump_depth
+        name: Pump depth
+      - entity: input_number.well_gallons_per_foot
+        name: Gallons per foot
+      - entity: input_number.well_low_level_limit
+        name: Low level warning
+      - entity: input_number.well_drawdown_limit
+        name: Drawdown warning (1 hour)
+      - entity: input_number.well_pump_rate
+        name: Pump rate
+      - entity: input_number.well_max_recovery
+        name: Maximum recovery

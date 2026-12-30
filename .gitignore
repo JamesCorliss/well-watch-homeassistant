@@ -1,0 +1,4 @@
+# Your own settings and logs stay on your PC.
+pc/config.psd1
+pc/logs/
+secrets.yaml
