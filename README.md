@@ -31,6 +31,16 @@ The depth shown is the middle value of the last 15 good readings. It lags a fast
 - A recent version of Home Assistant that the PC can reach on your local network
 - Depth in decimal feet. Metric and feet-and-inches are not supported yet.
 
+## Which setups work
+
+| Setup | Status |
+|---|---|
+| Well Watch 660 with a 310 display | Tested |
+| Well Watch 670 with a 310 display | Should work, because the PC only talks to the display. Not tested. |
+| Well Watch 670 connected straight to a PC | Not supported yet. It sends readings in a different format. |
+
+If you have a 670, please open an issue with a few lines of what it sends when you press Return in a terminal program such as PuTTY (19200 baud, 8 data bits, no parity, 1 stop bit).
+
 ## Install
 
 ### 1. Home Assistant
