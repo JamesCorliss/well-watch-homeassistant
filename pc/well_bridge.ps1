@@ -13,7 +13,6 @@ $Baud         = [int](Get-Setting 'Baud' 19200)
 $HaUrl        = Get-Setting 'HaUrl' 'http://homeassistant.local:8123'
 $WebhookId    = Get-Setting 'WebhookId' ''
 $PollSeconds  = [int](Get-Setting 'PollSeconds' 2)
-$SendS1       = [bool](Get-Setting 'SendS1' $false)
 $LogDir       = Get-Setting 'LogDir' (Join-Path $PSScriptRoot 'logs')
 $KeepDays     = [int](Get-Setting 'KeepDays' 14)
 $QuietSeconds = [int](Get-Setting 'QuietSeconds' 60)
@@ -77,10 +76,7 @@ while ($true) {
             if ($reply) { foreach ($l in $reply) { Write-Log "   $($l.Trim())" } } else { Write-Log '   (no answer)' }
         }
         if ($portOk -ne $true) { Write-Log "Opened $Port"; $portOk = $true }
-        # A plain Return fetches the current reading. "s1" (serial data on) is only
-        # sent if SendS1 is set: see "Readings that freeze" in the README.
-        if ($SendS1) { $serial.Write("s1`r") }
-        Start-Sleep -Milliseconds 500
+        # A plain Return fetches the current reading, so ask every few seconds.
         $polled = Get-Date
         $depth = ''
         $moved = Get-Date
@@ -113,13 +109,11 @@ while ($true) {
             # Same reading for a long time.
             if (($now - $moved).TotalSeconds -gt $StuckSeconds) {
                 if (-not $stuck) { Write-Log "Depth has not changed from $depth ft for $StuckSeconds seconds"; $stuck = $true }
-                if ($SendS1) { $serial.Write("s1`r") }
                 $moved = $now
             }
             if (($now - $lastData).TotalSeconds -gt $QuietSeconds -and ($now - $told).TotalSeconds -gt $QuietSeconds) {
                 if (-not $quiet) { Write-Log "No answer from the well monitor for $QuietSeconds seconds"; $quiet = $true }
                 $null = Send-Line 'NO DATA'    # tells Home Assistant the PC is fine but the monitor is silent
-                if ($SendS1) { $serial.Write("s1`r") }
                 $told = $now
             }
         }

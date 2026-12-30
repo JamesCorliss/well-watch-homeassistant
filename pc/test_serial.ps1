@@ -1,6 +1,6 @@
 # Shows what the well monitor sends, to find the right serial settings.
 # Close any other program that uses the port first, including well_bridge.ps1. Takes about a minute.
-# It sends a plain Return and "s1" (serial data on) at each speed.
+# It sends only a plain Return, which asks for the current reading.
 param([string]$Port = 'COM1')
 Write-Host "This PC: $env:COMPUTERNAME"
 Write-Host "Serial ports here: $(([System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object -Unique) -join ', ')"
@@ -13,8 +13,8 @@ foreach ($baud in 19200, 9600, 38400, 57600, 4800, 2400) {
             $sp.Open()
             try { $sp.DtrEnable = $lines; $sp.RtsEnable = $lines } catch { }
             Start-Sleep -Milliseconds 1500
-            $sp.Write("`r"); Start-Sleep -Milliseconds 1200
-            $sp.Write("s1`r"); Start-Sleep -Milliseconds 2300
+            $sp.Write("`r"); Start-Sleep -Milliseconds 1500
+            $sp.Write("`r"); Start-Sleep -Milliseconds 1500
             $got = $sp.ReadExisting()
         } catch {
             Write-Host "Problem with ${Port}: $($_.Exception.Message)"

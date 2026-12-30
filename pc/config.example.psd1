@@ -15,10 +15,6 @@
     # Seconds between readings.
     PollSeconds = 2
 
-    # Send "s1" (serial data on) at the start and whenever readings stop changing.
-    # Leave this off unless readings freeze without it.
-    SendS1    = $false
-
     # Raw readings are kept in a "logs" folder next to the program for this many days.
     KeepDays  = 14
 }

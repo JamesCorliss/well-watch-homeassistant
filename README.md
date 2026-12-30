@@ -114,13 +114,13 @@ Net flow is worked out from how fast the level moved over the last 3 minutes. Ab
 
 **The unit says "Searching".** Check that it is seated firmly on its spout, the microphone tube is clear and in place, and the probe connector is pushed in.
 
-**Readings that freeze.** The display repeats its last reading if it loses touch with the unit at the well, so a stuck number can look healthy. That is what the frozen alert is for. Check power, the wires between the two, and the seal at the well. On the first test system, readings returned around the time `s1` (serial data on) was sent to the display, but it isn't known whether that was the cause. If yours freeze, try `SendS1 = $true` in `config.psd1` and report what happens.
+**Readings that freeze.** The display repeats its last reading if it loses touch with the unit at the well, so a stuck number can look healthy. That is what the frozen alert is for. Check power, the wires between the two, and the seal at the well.
 
 **Looking back at a noisy spell.** Every raw reading is saved in the `logs` folder for 14 days.
 
 ## What it sends to the display
 
-A plain Return to get the current reading, and `?` once at startup to list the settings in the log. Neither changes anything. `s1` is sent only if you turn it on. `test_serial.ps1` does send `s1`.
+A plain Return to get the current reading, and `?` once at startup to list the settings in the log. Neither changes any settings on the display.
 
 ## License
 
